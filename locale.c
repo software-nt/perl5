@@ -4795,7 +4795,26 @@ S_wrap_wsetlocale(pTHX_ const int category, const char *locale)
     }
 
     WSETLOCALE_LOCK;
-    const wchar_t * wresult = _wsetlocale(category, wlocale);
+    const wchar_t * wresult;
+#if defined(__MINGW32__) && !defined(_UCRT)
+    /* MSVCRT leaks memory on repeated _wsetlocale() queries.  Query its
+     * narrow interface and use the same CRT's multibyte conversion. */
+    wchar_t * query_result = NULL;
+    if (! locale) {
+        const char * current = setlocale(category, NULL);
+        Size_t length = current ? mbstowcs(NULL, current, 0) : (Size_t)-1;
+        if (length != (Size_t)-1) {
+            Newx(query_result, length + 1, wchar_t);
+            if (mbstowcs(query_result, current, length + 1) == (Size_t)-1) {
+                Safefree(query_result);
+                query_result = NULL;
+            }
+        }
+        wresult = query_result;
+    }
+    else
+#endif
+        wresult = _wsetlocale(category, wlocale);
 
     if (! wresult) {
         WSETLOCALE_UNLOCK;
@@ -4804,6 +4823,30 @@ S_wrap_wsetlocale(pTHX_ const int category, const char *locale)
     }
 
     const char * result = Win_wstring_to_utf8_string(wresult);
+#if defined(__MINGW32__) && !defined(_UCRT)
+    if (locale && result && (category == LC_TIME || category == LC_ALL)) {
+        char * original_ctype = savepv(setlocale(LC_CTYPE, NULL));
+        char * time_locale = savepv(setlocale(LC_TIME, NULL));
+        /* MSVCRT caches narrow date names using the active CTYPE code
+         * page when TIME is selected.  Refresh that cache with matching
+         * categories, including after a mixed LC_ALL setting. */
+        bool refreshed = original_ctype && time_locale
+                      && setlocale(LC_CTYPE, time_locale)
+                      && setlocale(LC_TIME, "C")
+                      && setlocale(LC_TIME, time_locale);
+        if (original_ctype && ! setlocale(LC_CTYPE, original_ctype)) {
+            refreshed = false;
+        }
+        if (! refreshed) {
+            Safefree(result);
+            result = NULL;
+            SET_EINVAL;
+        }
+        Safefree(time_locale);
+        Safefree(original_ctype);
+    }
+    Safefree(query_result);
+#endif
     WSETLOCALE_UNLOCK;
 
     Safefree(wlocale);
