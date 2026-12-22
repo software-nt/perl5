@@ -326,6 +326,31 @@ get_regstr(const char *valuename, SV **svp)
 }
 #endif /* ifndef WIN32_NO_REGISTRY */
 
+/* win32_ansipath() may shorten ARCHNAME when an earlier path component
+ * cannot be represented in the active code page. Compare its short alias too. */
+static BOOL
+module_dir_matches(const char *path, const char *component, const char *expected)
+{
+    char candidate[MAX_PATH+1], shortname[MAX_PATH+1];
+    const char *name;
+    size_t prefix = component - path;
+    DWORD length;
+
+    if (stricmp(component, expected) == 0)
+        return TRUE;
+    if (prefix + strlen(expected) >= sizeof(candidate))
+        return FALSE;
+    memcpy(candidate, path, prefix);
+    strcpy(candidate + prefix, expected);
+    length = GetShortPathNameA(candidate, shortname, sizeof(shortname));
+    if (!length || length >= sizeof(shortname))
+        return FALSE;
+    name = strrchr(shortname, '/');
+    if (!name)
+        name = strrchr(shortname, '\\');
+    return stricmp(name ? name+1 : shortname, component) == 0;
+}
+
 /* *prev_pathp (if non-NULL) is expected to be POK (valid allocated SvPVX(sv)) */
 static char *
 get_emd_part(SV **prev_pathp, STRLEN *const len, const char *trailing_path, ...)
@@ -356,7 +381,7 @@ get_emd_part(SV **prev_pathp, STRLEN *const len, const char *trailing_path, ...)
         ptr = strrchr(mod_name, '/');
         /* avoid stripping component if there is no slash,
          * or it doesn't match ... */
-        if (!ptr || stricmp(ptr+1, strip) != 0) {
+        if (!ptr || !module_dir_matches(mod_name, ptr+1, strip)) {
             /* ... but not if component matches m|5\.$patchlevel.*| */
             if (!ptr || !(*strip == '5' && *(ptr+1) == '5'
                           && strnEQ(strip, base, baselen)
@@ -3591,6 +3616,7 @@ do_popen(const char *mode, const char *command, IV narg, SV **args) {
     /* CreateProcess() requires inheritable handles */
     if (!SetHandleInformation((HANDLE)_get_osfhandle(p[child]), HANDLE_FLAG_INHERIT,
                               HANDLE_FLAG_INHERIT)) {
+        translate_to_errno();
         goto cleanup;
     }
 
