@@ -6838,6 +6838,11 @@ win32/include/dirent.h			Win32 port
 win32/include/netdb.h			Win32 port
 win32/include/sys/errno2.h		Win32 port
 win32/include/sys/socket.h		Win32 port
+win32/legacy-api.c			Legacy Windows compatibility
+win32/legacy-api.h			Legacy Windows compatibility
+win32/legacy-socket.h			Legacy Windows compatibility
+win32/legacy-tls-data.c			Optional native TLS data for the compatibility SDK
+win32/legacy-win32xs.h			Legacy Windows compatibility
 win32/list_static_libs.pl		prints libraries for static linking
 win32/Makefile				Win32 makefile for NMAKE (Visual C++ build)
 win32/perlexe.ico			perlexe.ico image file
@@ -6847,6 +6852,7 @@ win32/perlglob.c			Win32 port
 win32/perlhost.h			Perl "host" implementation
 win32/perllib.c				Win32 port
 win32/pod.mak				Win32 port
+win32/README.legacy			Legacy Windows compatibility SDK notes
 win32/runperl.c				Win32 port
 win32/vdir.h				Perl "host" virtual directory manager for Win32
 win32/vmem.h				Perl "host" memory manager for Win32

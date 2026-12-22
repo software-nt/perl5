@@ -16,6 +16,12 @@
 #include "perl.h"
 #include "XSUB.h"
 
+#ifdef PERL_LEGACY_WINDOWS
+#  include "../../win32/legacy-win32xs.h"
+#else
+#  define PERL_OPTIONAL(name) name
+#endif
+
 #ifndef countof
 #  define countof(array) (sizeof (array) / sizeof (*(array)))
 #endif
@@ -185,6 +191,11 @@ get_unicode_env(pTHX_ const WCHAR *name)
     SV *sv = NULL;
     void *env;
     HANDLE token;
+#ifdef PERL_LEGACY_WINDOWS
+    HMODULE module;
+    __typeof__(&CreateEnvironmentBlock) legacy_CreateEnvironmentBlock;
+    __typeof__(&DestroyEnvironmentBlock) legacy_DestroyEnvironmentBlock;
+#endif
 
     /* Get security token for the current process owner */
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &token))
@@ -192,8 +203,20 @@ get_unicode_env(pTHX_ const WCHAR *name)
         return NULL;
     }
 
+#ifdef PERL_LEGACY_WINDOWS
+    ENTER;
+    module = LoadLibraryA("userenv.dll");
+    if (module) SAVEDESTRUCTOR_X(legacy_release_module, module);
+    legacy_CreateEnvironmentBlock = module ? (__typeof__(&CreateEnvironmentBlock))GetProcAddress(module, "CreateEnvironmentBlock") : NULL;
+    legacy_DestroyEnvironmentBlock = module ? (__typeof__(&DestroyEnvironmentBlock))GetProcAddress(module, "DestroyEnvironmentBlock") : NULL;
+    if (!legacy_CreateEnvironmentBlock || !legacy_DestroyEnvironmentBlock) {
+        CloseHandle(token);
+        LEAVE;
+        return NULL;
+    }
+#endif
     /* Create a Unicode environment block for this process */
-    if (CreateEnvironmentBlock(&env, token, FALSE))
+    if (PERL_OPTIONAL(CreateEnvironmentBlock)(&env, token, FALSE))
     {
         size_t name_len = wcslen(name);
         WCHAR *entry = (WCHAR *)env;
@@ -211,9 +234,12 @@ get_unicode_env(pTHX_ const WCHAR *name)
             }
             entry += entry_len+1;
         }
-        DestroyEnvironmentBlock(env);
+        PERL_OPTIONAL(DestroyEnvironmentBlock)(env);
     }
     CloseHandle(token);
+#ifdef PERL_LEGACY_WINDOWS
+    LEAVE;
+#endif
     return sv;
 }
 
@@ -756,17 +782,17 @@ XS(w32_GetFolderPath)
     if (items == 2)
         create = SvTRUE(ST(1)) ? CSIDL_FLAG_CREATE : 0;
 
-    if (SUCCEEDED(SHGetFolderPathW(NULL, folder|create, NULL, 0, wpath))) {
+    if (SUCCEEDED(PERL_OPTIONAL(SHGetFolderPathW)(NULL, folder|create, NULL, 0, wpath))) {
         ST(0) = wstr_to_ansipath(aTHX_ wpath);
         XSRETURN(1);
     }
 
-    if (SHGetSpecialFolderPathW(NULL, wpath, folder, !!create)) {
+    if (PERL_OPTIONAL(SHGetSpecialFolderPathW)(NULL, wpath, folder, !!create)) {
         ST(0) = wstr_to_ansipath(aTHX_ wpath);
         XSRETURN(1);
     }
 
-    /* SHGetFolderPathW() and SHGetSpecialFolderPathW() may fail on older
+    /* PERL_OPTIONAL(SHGetFolderPathW)() and PERL_OPTIONAL(SHGetSpecialFolderPathW)() may fail on older
      * Perl versions that have replaced the Unicode environment with an
      * ANSI version.  Let's go spelunking in the registry now...
      */
@@ -1066,13 +1092,28 @@ XS(w32_DomainName)
     DWORD dnamelen = sizeof(dname);
     WKSTA_INFO_100 *pwi;
     DWORD retval;
+#ifdef PERL_LEGACY_WINDOWS
+    HMODULE module;
+    __typeof__(&NetWkstaGetInfo) legacy_NetWkstaGetInfo;
+    __typeof__(&NetApiBufferFree) legacy_NetApiBufferFree;
+#endif
 
     if (items)
 	Perl_croak(aTHX_ "usage: Win32::DomainName()");
 
     EXTEND(SP,1);
 
+#ifdef PERL_LEGACY_WINDOWS
+    ENTER;
+    module = LoadLibraryA("netapi32.dll");
+    if (module) SAVEDESTRUCTOR_X(legacy_release_module, module);
+    legacy_NetWkstaGetInfo = module ? (__typeof__(&NetWkstaGetInfo))GetProcAddress(module, "NetWkstaGetInfo") : NULL;
+    legacy_NetApiBufferFree = module ? (__typeof__(&NetApiBufferFree))GetProcAddress(module, "NetApiBufferFree") : NULL;
+    retval = legacy_NetWkstaGetInfo && legacy_NetApiBufferFree
+        ? legacy_NetWkstaGetInfo(NULL, 100, (LPBYTE*)&pwi) : ERROR_CALL_NOT_IMPLEMENTED;
+#else
     retval = NetWkstaGetInfo(NULL, 100, (LPBYTE*)&pwi);
+#endif
     /* NERR_Success *is* 0*/
     if (retval == 0) {
         if (pwi->wki100_langroup && *(pwi->wki100_langroup)) {
@@ -1083,9 +1124,15 @@ XS(w32_DomainName)
             WideCharToMultiByte(CP_ACP, 0, pwi->wki100_computername,
                                 -1, (LPSTR)dname, dnamelen, NULL, NULL);
         }
-        NetApiBufferFree(pwi);
+        PERL_OPTIONAL(NetApiBufferFree)(pwi);
+#ifdef PERL_LEGACY_WINDOWS
+        LEAVE;
+#endif
         XSRETURN_PV(dname);
     }
+#ifdef PERL_LEGACY_WINDOWS
+    LEAVE;
+#endif
     SetLastError(retval);
     XSRETURN_UNDEF;
 }
@@ -1714,6 +1761,20 @@ XS(w32_IsDeveloperModeEnabled)
 XS(w32_HttpGetFile)
 {
     dXSARGS;
+#ifdef PERL_LEGACY_WINDOWS
+    HMODULE module;
+    __typeof__(&WinHttpCloseHandle) legacy_WinHttpCloseHandle;
+    __typeof__(&WinHttpConnect) legacy_WinHttpConnect;
+    __typeof__(&WinHttpCrackUrl) legacy_WinHttpCrackUrl;
+    __typeof__(&WinHttpGetProxyForUrl) legacy_WinHttpGetProxyForUrl;
+    __typeof__(&WinHttpOpen) legacy_WinHttpOpen;
+    __typeof__(&WinHttpOpenRequest) legacy_WinHttpOpenRequest;
+    __typeof__(&WinHttpQueryHeaders) legacy_WinHttpQueryHeaders;
+    __typeof__(&WinHttpReadData) legacy_WinHttpReadData;
+    __typeof__(&WinHttpReceiveResponse) legacy_WinHttpReceiveResponse;
+    __typeof__(&WinHttpSendRequest) legacy_WinHttpSendRequest;
+    __typeof__(&WinHttpSetOption) legacy_WinHttpSetOption;
+#endif
     WCHAR *url = NULL, *file = NULL, *hostName = NULL, *urlPath = NULL;
     bool bIgnoreCertErrors = FALSE;
     WCHAR msgbuf[ONE_K_BUFSIZE];
@@ -1734,6 +1795,34 @@ XS(w32_HttpGetFile)
     if (items < 2 || items > 3)
         croak("usage: Win32::HttpGetFile($url, $file[, $ignore_cert_errors])");
 
+#ifdef PERL_LEGACY_WINDOWS
+    ENTER;
+    module = LoadLibraryA("winhttp.dll");
+    if (!module) { bAborted = TRUE; goto legacy_cleanup; }
+    SAVEDESTRUCTOR_X(legacy_release_module, module);
+    legacy_WinHttpCloseHandle = (__typeof__(&WinHttpCloseHandle))GetProcAddress(module, "WinHttpCloseHandle");
+    if (!legacy_WinHttpCloseHandle) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpConnect = (__typeof__(&WinHttpConnect))GetProcAddress(module, "WinHttpConnect");
+    if (!legacy_WinHttpConnect) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpCrackUrl = (__typeof__(&WinHttpCrackUrl))GetProcAddress(module, "WinHttpCrackUrl");
+    if (!legacy_WinHttpCrackUrl) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpGetProxyForUrl = (__typeof__(&WinHttpGetProxyForUrl))GetProcAddress(module, "WinHttpGetProxyForUrl");
+    if (!legacy_WinHttpGetProxyForUrl) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpOpen = (__typeof__(&WinHttpOpen))GetProcAddress(module, "WinHttpOpen");
+    if (!legacy_WinHttpOpen) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpOpenRequest = (__typeof__(&WinHttpOpenRequest))GetProcAddress(module, "WinHttpOpenRequest");
+    if (!legacy_WinHttpOpenRequest) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpQueryHeaders = (__typeof__(&WinHttpQueryHeaders))GetProcAddress(module, "WinHttpQueryHeaders");
+    if (!legacy_WinHttpQueryHeaders) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpReadData = (__typeof__(&WinHttpReadData))GetProcAddress(module, "WinHttpReadData");
+    if (!legacy_WinHttpReadData) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpReceiveResponse = (__typeof__(&WinHttpReceiveResponse))GetProcAddress(module, "WinHttpReceiveResponse");
+    if (!legacy_WinHttpReceiveResponse) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpSendRequest = (__typeof__(&WinHttpSendRequest))GetProcAddress(module, "WinHttpSendRequest");
+    if (!legacy_WinHttpSendRequest) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+    legacy_WinHttpSetOption = (__typeof__(&WinHttpSetOption))GetProcAddress(module, "WinHttpSetOption");
+    if (!legacy_WinHttpSetOption) { SetLastError(ERROR_PROC_NOT_FOUND); bAborted = TRUE; goto legacy_cleanup; }
+#endif
     url = sv_to_wstr(aTHX_ ST(0));
     file = sv_to_wstr(aTHX_ ST(1));
 
@@ -1751,7 +1840,7 @@ XS(w32_HttpGetFile)
     urlComp.dwExtraInfoLength = (DWORD)-1;
 
     /* Parse the URL. */
-    bParsed = WinHttpCrackUrl(url, (DWORD)wcslen(url), 0, &urlComp);
+    bParsed = PERL_OPTIONAL(WinHttpCrackUrl)(url, (DWORD)wcslen(url), 0, &urlComp);
 
     /* Only support http and htts, not ftp, gopher, etc. */
     if (bParsed
@@ -1771,7 +1860,7 @@ XS(w32_HttpGetFile)
         urlPath[urlComp.dwUrlPathLength + urlComp.dwExtraInfoLength] = 0;
 
         /* Use WinHttpOpen to obtain a session handle. */
-        hSession = WinHttpOpen(L"Perl",
+        hSession = PERL_OPTIONAL(WinHttpOpen)(L"Perl",
                                WINHTTP_ACCESS_TYPE_NO_PROXY,
                                WINHTTP_NO_PROXY_NAME,
                                WINHTTP_NO_PROXY_BYPASS,
@@ -1780,14 +1869,14 @@ XS(w32_HttpGetFile)
 
     /* Specify an HTTP server. */
     if (hSession)
-        hConnect = WinHttpConnect(hSession,
+        hConnect = PERL_OPTIONAL(WinHttpConnect)(hSession,
                                   hostName,
                                   urlComp.nPort,
                                   0);
 
     /* Create an HTTP request handle. */
     if (hConnect)
-        hRequest = WinHttpOpenRequest(hConnect,
+        hRequest = PERL_OPTIONAL(WinHttpOpenRequest)(hConnect,
                                       L"GET",
                                       urlPath,
                                       NULL,
@@ -1805,7 +1894,7 @@ XS(w32_HttpGetFile)
                          | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID
                          | SECURITY_FLAG_IGNORE_UNKNOWN_CA
                          | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-        if(!WinHttpSetOption(hRequest,
+        if(!PERL_OPTIONAL(WinHttpSetOption)(hRequest,
                              WINHTTP_OPTION_SECURITY_FLAGS,
                              &secFlags,
                              sizeof(secFlags))) {
@@ -1832,11 +1921,11 @@ XS(w32_HttpGetFile)
                                     WINHTTP_AUTO_DETECT_TYPE_DNS_A;
         AutoProxyOptions.fAutoLogonIfChallenged = TRUE;
 
-        if(WinHttpGetProxyForUrl(hSession,
+        if(PERL_OPTIONAL(WinHttpGetProxyForUrl)(hSession,
                                 url,
                                 &AutoProxyOptions,
                                 &ProxyInfo)) {
-            if(!WinHttpSetOption(hRequest,
+            if(!PERL_OPTIONAL(WinHttpSetOption)(hRequest,
                                 WINHTTP_OPTION_PROXY,
                                 &ProxyInfo,
                                 cbProxyInfoSize)) {
@@ -1850,7 +1939,7 @@ XS(w32_HttpGetFile)
 
     /* Send a request. */
     if (hRequest && !bAborted)
-        bResults = WinHttpSendRequest(hRequest,
+        bResults = PERL_OPTIONAL(WinHttpSendRequest)(hRequest,
                                       WINHTTP_NO_ADDITIONAL_HEADERS,
                                       0,
                                       WINHTTP_NO_REQUEST_DATA,
@@ -1860,12 +1949,12 @@ XS(w32_HttpGetFile)
 
     /* End the request. */
     if (bResults)
-        bResults = WinHttpReceiveResponse(hRequest, NULL);
+        bResults = PERL_OPTIONAL(WinHttpReceiveResponse)(hRequest, NULL);
 
     /* Retrieve HTTP status code. */
     if (bResults) {
         dwQuerySize = sizeof(dwHttpStatusCode);
-        bResults = WinHttpQueryHeaders(hRequest,
+        bResults = PERL_OPTIONAL(WinHttpQueryHeaders)(hRequest,
                                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                        WINHTTP_HEADER_NAME_BY_INDEX,
                                        &dwHttpStatusCode,
@@ -1877,7 +1966,7 @@ XS(w32_HttpGetFile)
     if (bResults) {
         dwQuerySize = ONE_K_BUFSIZE * 2 - 2;
         ZeroMemory(&msgbuf, ONE_K_BUFSIZE * 2);
-        bResults = WinHttpQueryHeaders(hRequest,
+        bResults = PERL_OPTIONAL(WinHttpQueryHeaders)(hRequest,
                                        WINHTTP_QUERY_STATUS_TEXT,
                                        WINHTTP_HEADER_NAME_BY_INDEX,
                                        msgbuf,
@@ -1919,7 +2008,7 @@ XS(w32_HttpGetFile)
 
         /* Keep checking for data until there is nothing left. */
         while (1) {
-            if (!WinHttpReadData(hRequest,
+            if (!PERL_OPTIONAL(WinHttpReadData)(hRequest,
                                  (LPVOID)pszOutBuffer,
                                  dwSize,
                                  &dwDownloaded)) {
@@ -1948,6 +2037,9 @@ XS(w32_HttpGetFile)
         bAborted = TRUE;
     }
 
+#ifdef PERL_LEGACY_WINDOWS
+legacy_cleanup:
+#endif
     /* Clean-up may lose this. */
     if (bAborted)
         error = GetLastError();
@@ -1960,9 +2052,9 @@ XS(w32_HttpGetFile)
 
     /* Close any open handles. */
     if (hOut != INVALID_HANDLE_VALUE) CloseHandle(hOut);
-    if (hRequest) WinHttpCloseHandle(hRequest);
-    if (hConnect) WinHttpCloseHandle(hConnect);
-    if (hSession) WinHttpCloseHandle(hSession);
+    if (hRequest) PERL_OPTIONAL(WinHttpCloseHandle)(hRequest);
+    if (hConnect) PERL_OPTIONAL(WinHttpCloseHandle)(hConnect);
+    if (hSession) PERL_OPTIONAL(WinHttpCloseHandle)(hSession);
 
     Safefree(url);
     Safefree(file);
@@ -1998,6 +2090,13 @@ XS(w32_HttpGetFile)
         }
     }
 
+#ifdef PERL_LEGACY_WINDOWS
+    {
+        DWORD saved_error = GetLastError();
+        LEAVE;
+        SetLastError(saved_error);
+    }
+#endif
     if (GIMME_V == G_SCALAR) {
         EXTEND(SP, 1);
         ST(0) = !bAborted ? &PL_sv_yes : &PL_sv_no;

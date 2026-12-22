@@ -66,6 +66,10 @@
 #include <sys/utime.h>
 #include <wchar.h>
 
+#ifdef PERL_LEGACY_WINDOWS
+#  include "legacy-api.h"
+#endif
+
 #ifdef __GNUC__
 /* Mingw32 defaults to globing command line
  * So we turn it off like this:
@@ -572,7 +576,11 @@ win32_getpid(void)
     if (w32_pseudo_id)
         return -((int)w32_pseudo_id);
 #endif
+#ifdef PERL_LEGACY_WINDOWS
+    return (int)PerlLegacyNormalizeId((DWORD)_getpid());
+#else
     return _getpid();
+#endif
 }
 
 /* Tokenize a string.  Words are null-separated, and the list
@@ -656,7 +664,16 @@ get_shell(void)
                \\ escaping that don't work well here
             */
             char shellbuf[MAX_PATH];
+            const char *selected_shell = shell_cmd;
+            const char *selected_opts = cmd_opts;
             UINT len = GetSystemDirectoryA(shellbuf, sizeof(shellbuf));
+#ifdef PERL_LEGACY_WINDOWS
+            if (GetVersion() & 0x80000000UL) {
+                selected_shell = "command.com";
+                selected_opts = "/c";
+                len = GetWindowsDirectoryA(shellbuf, sizeof(shellbuf));
+            }
+#endif
             if (len == 0) {
                 translate_to_errno();
                 return -1;
@@ -670,19 +687,19 @@ get_shell(void)
                 my_strlcat(shellbuf, "\\", sizeof(shellbuf));
                 ++len;
             }
-            if (len + sizeof(shell_cmd) > sizeof(shellbuf)) {
+            if (len + strlen(selected_shell) + 1 > sizeof(shellbuf)) {
                 errno = E2BIG;
                 return -1;
             }
-            my_strlcat(shellbuf, shell_cmd, sizeof(shellbuf));
-            len += sizeof(shell_cmd)-1;
+            my_strlcat(shellbuf, selected_shell, sizeof(shellbuf));
+            len += strlen(selected_shell);
 
             Newx(w32_perlshell_vec, 3, char *);
-            Newx(w32_perlshell_tokens, len + 1 + sizeof(cmd_opts), char);
+            Newx(w32_perlshell_tokens, len + 2 + strlen(selected_opts), char);
 
             my_strlcpy(w32_perlshell_tokens, shellbuf, len+1);
-            my_strlcpy(w32_perlshell_tokens + len +1, cmd_opts,
-                       sizeof(cmd_opts));
+            my_strlcpy(w32_perlshell_tokens + len +1, selected_opts,
+                       strlen(selected_opts) + 1);
 
             w32_perlshell_vec[0] = w32_perlshell_tokens;
             w32_perlshell_vec[1] = w32_perlshell_tokens + len + 1;
@@ -1388,8 +1405,13 @@ my_killpg(int pid, int sig)
         entry.dwSize = sizeof(entry);
         if (Process32First(snapshot_handle, &entry)) {
             do {
+#ifdef PERL_LEGACY_WINDOWS
+                if (PerlLegacyNormalizeId(entry.th32ParentProcessID) == (DWORD)pid)
+                    killed += my_killpg(PerlLegacyNormalizeId(entry.th32ProcessID), sig);
+#else
                 if (entry.th32ParentProcessID == (DWORD)pid)
                     killed += my_killpg(entry.th32ProcessID, sig);
+#endif
                 entry.dwSize = sizeof(entry);
             }
             while (Process32Next(snapshot_handle, &entry));
@@ -1880,6 +1902,58 @@ S_follow_symlinks_to(pTHX_ const char *pathname, DWORD *reparse_type) {
     return handle;
 }
 
+#ifdef PERL_LEGACY_WINDOWS
+/* Win9x cannot open directories or request NT's FILE_READ_ATTRIBUTES access.
+ * File identities can still be queried with zero access on regular files. */
+static int
+win32_stat_legacy9x(const char *path, Stat_t *sbuf)
+{
+    WIN32_FIND_DATAA data;
+    HANDLE search;
+    DWORD attributes = GetFileAttributesA(path);
+    size_t length = strlen(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES || strpbrk(path, "*?")) {
+        errno = ENOENT;
+        return -1;
+    }
+    Zero(sbuf, 1, Stat_t);
+    Zero(&data, 1, WIN32_FIND_DATAA);
+    search = FindFirstFileA(path, &data);
+    if (search != INVALID_HANDLE_VALUE)
+        FindClose(search);
+    else if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        translate_to_errno();
+        return -1;
+    }
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        HANDLE file = CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  NULL, OPEN_EXISTING, 0, NULL);
+        if (file != INVALID_HANDLE_VALUE) {
+            BY_HANDLE_FILE_INFORMATION info;
+            if (GetFileInformationByHandle(file, &info)) {
+                sbuf->st_dev = info.dwVolumeSerialNumber;
+                sbuf->st_ino = info.nFileIndexHigh;
+                sbuf->st_ino <<= 32;
+                sbuf->st_ino |= info.nFileIndexLow;
+            }
+            CloseHandle(file);
+        }
+    }
+    sbuf->st_nlink = 1;
+    sbuf->st_mode = attributes & FILE_ATTRIBUTE_DIRECTORY
+        ? _S_IFDIR | _S_IREAD | _S_IEXEC : _S_IFREG | _S_IREAD;
+    if (!(attributes & FILE_ATTRIBUTE_READONLY)) sbuf->st_mode |= _S_IWRITE;
+    if (length > 4 && (!stricmp(path+length-4, ".exe") || !stricmp(path+length-4, ".bat") ||
+                       !stricmp(path+length-4, ".cmd") || !stricmp(path+length-4, ".com")))
+        sbuf->st_mode |= _S_IEXEC;
+    sbuf->st_size = ((Off_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+    sbuf->st_atime = translate_ft_to_time_t(data.ftLastAccessTime);
+    sbuf->st_mtime = translate_ft_to_time_t(data.ftLastWriteTime);
+    sbuf->st_ctime = translate_ft_to_time_t(data.ftCreationTime);
+    return 0;
+}
+#endif
+
 DllExport int
 win32_stat(const char *path, Stat_t *sbuf)
 {
@@ -1889,6 +1963,10 @@ win32_stat(const char *path, Stat_t *sbuf)
     DWORD reparse_type = 0;
 
     path = PerlDir_mapA(path);
+#ifdef PERL_LEGACY_WINDOWS
+    if (GetVersion() & 0x80000000UL)
+        return win32_stat_legacy9x(path, sbuf);
+#endif
 
     handle =
         CreateFileA(path, FILE_READ_ATTRIBUTES,
@@ -3370,6 +3448,15 @@ DllExport FILE *
 win32_fdopen(int handle, const char *mode)
 {
     FILE *f;
+#ifdef PERL_LEGACY_WINDOWS
+    /* Older CRTs can crash on the invalid mode generated by pushing :stdio. */
+    if ((g_osver.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS ||
+         (g_osver.dwPlatformId == VER_PLATFORM_WIN32_NT && g_osver.dwMajorVersion < 6)) &&
+        (!mode || (*mode != 'r' && *mode != 'w' && *mode != 'a'))) {
+        errno = EINVAL;
+        return NULL;
+    }
+#endif
     f = fdopen(handle, (char *) mode);
     /* avoid buffering headaches for child processes */
     if (f && *mode == 'a')
@@ -3574,6 +3661,11 @@ do_popen(const char *mode, const char *command, IV narg, SV **args) {
     int ourmode;
     int childpid;
     const char **args_pvs = NULL;
+#ifdef PERL_LEGACY_WINDOWS
+    const bool legacy9x = (GetVersion() & 0x80000000UL) != 0;
+#else
+    const bool legacy9x = FALSE;
+#endif
 
     /* establish which ends read and write */
     if (strchr(mode,'w')) {
@@ -3596,10 +3688,32 @@ do_popen(const char *mode, const char *command, IV narg, SV **args) {
         ourmode = _fmode & (O_TEXT | O_BINARY);
 
     /* the child doesn't inherit handles */
-    ourmode |= O_NOINHERIT;
+    if (!legacy9x)
+        ourmode |= O_NOINHERIT;
 
     if (win32_pipe(p, 512, ourmode) == -1)
         return NULL;
+
+#ifdef PERL_LEGACY_WINDOWS
+    if (legacy9x) {
+        HANDLE copy;
+        int fd;
+        /* SetHandleInformation is a stub on 9x. Create inheritable pipe
+         * ends, then give the parent a private duplicate of its end. */
+        if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)_get_osfhandle(p[parent]),
+                             GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            translate_to_errno();
+            goto cleanup;
+        }
+        fd = win32_open_osfhandle((intptr_t)copy, ourmode | O_NOINHERIT);
+        if (fd < 0) {
+            CloseHandle(copy);
+            goto cleanup;
+        }
+        win32_close(p[parent]);
+        p[parent] = fd;
+    }
+#endif
 
     /* Previously this code redirected stdin/out temporarily so the
        child process inherited those handles, this caused race
@@ -3614,7 +3728,7 @@ do_popen(const char *mode, const char *command, IV narg, SV **args) {
     handles[2] = -1;
 
     /* CreateProcess() requires inheritable handles */
-    if (!SetHandleInformation((HANDLE)_get_osfhandle(p[child]), HANDLE_FLAG_INHERIT,
+    if (!legacy9x && !SetHandleInformation((HANDLE)_get_osfhandle(p[child]), HANDLE_FLAG_INHERIT,
                               HANDLE_FLAG_INHERIT)) {
         translate_to_errno();
         goto cleanup;
@@ -4158,10 +4272,38 @@ win32_read_console(int fd, U8 *buf, unsigned int cnt)
 }
 
 
+#ifdef PERL_LEGACY_WINDOWS
+/* NT 4 requires overlapped sockets for nonblocking connect, but its CRT's
+ * ReadFile/WriteFile path rejects those handles. Use Winsock for socket I/O. */
+static bool
+win32_socket_on_nt4(int fd)
+{
+    int type, length = sizeof(type), saved_errno, saved_wsa_error;
+    DWORD saved_error;
+    bool result;
+    if (g_osver.dwPlatformId != VER_PLATFORM_WIN32_NT || g_osver.dwMajorVersion != 4)
+        return FALSE;
+    saved_errno = errno;
+    saved_error = GetLastError();
+    saved_wsa_error = WSAGetLastError();
+    result = win32_getsockopt(fd, SOL_SOCKET, SO_TYPE, (char *)&type, &length) == 0;
+    errno = saved_errno;
+    WSASetLastError(saved_wsa_error);
+    SetLastError(saved_error);
+    return result;
+}
+#endif
+
 DllExport int
 win32_read(int fd, void *buf, unsigned int cnt)
 {
     int ret;
+#ifdef PERL_LEGACY_WINDOWS
+    if (win32_socket_on_nt4(fd)) {
+        if (cnt > INT_MAX) { errno = EINVAL; return -1; }
+        return win32_recv(fd, buf, (int)cnt, 0);
+    }
+#endif
     if (UNLIKELY(win32_isatty(fd) && GetConsoleCP() == 65001)) {
         MUTEX_LOCK(&win32_read_console_mutex);
         ret = win32_read_console(fd, (U8 *)buf, cnt);
@@ -4176,6 +4318,12 @@ win32_read(int fd, void *buf, unsigned int cnt)
 DllExport int
 win32_write(int fd, const void *buf, unsigned int cnt)
 {
+#ifdef PERL_LEGACY_WINDOWS
+    if (win32_socket_on_nt4(fd)) {
+        if (cnt > INT_MAX) { errno = EINVAL; return -1; }
+        return win32_send(fd, buf, (int)cnt, 0);
+    }
+#endif
     return write(fd, buf, cnt);
 }
 
@@ -4414,6 +4562,14 @@ qualified_path(const char *cmd, bool other_exts)
         /* start by appending the name to the current prefix */
         strcpy(curfullcmd, cmd);
         curfullcmd += cmdlen;
+#ifdef PERL_LEGACY_WINDOWS
+        /* 9x's executable lookup does not accept slash-separated PATHs. */
+        if (GetVersion() & 0x80000000UL) {
+            char *part;
+            for (part = fullcmd; *part; ++part)
+                if (*part == '/') *part = '\\';
+        }
+#endif
 
         /* if it doesn't end with '.', or has no extension, try adding
          * a trailing .exe first */
@@ -4686,6 +4842,9 @@ RETRY:
     if (mode == P_NOWAIT) {
         /* asynchronous spawn -- store handle, return PID */
         ret = (int)ProcessInformation.dwProcessId;
+#ifdef PERL_LEGACY_WINDOWS
+        ret = (int)PerlLegacyNormalizeId((DWORD)ret);
+#endif
 
         w32_child_handles[w32_num_children] = ProcessInformation.hProcess;
         w32_child_pids[w32_num_children] = (DWORD)ret;
@@ -4946,7 +5105,11 @@ win32_free(void *block)
 DllExport int
 win32_open_osfhandle(intptr_t handle, int flags)
 {
+#ifdef PERL_LEGACY_WINDOWS
+    return PerlLegacyOpenOsfhandle(handle, flags);
+#else
     return _open_osfhandle(handle, flags);
+#endif
 }
 
 DllExport intptr_t
@@ -5365,6 +5528,12 @@ my_CloseHandle(HANDLE h)
 
     /* GetFileType() always returns FILE_TYPE_PIPE for sockets. */
     BOOL maybe_socket = (GetFileType(h) == FILE_TYPE_PIPE);
+#ifdef PERL_LEGACY_WINDOWS
+    /* 9x sockets have no IFS file handle and GetFileType returns UNKNOWN. */
+    if (!maybe_socket && (GetVersion() & 0x80000000UL) &&
+        GetFileType(h) == FILE_TYPE_UNKNOWN)
+        maybe_socket = TRUE;
+#endif
 
     if (maybe_socket && pNtQueryInformationFile) {
         IO_STATUS_BLOCK isb;
@@ -5685,9 +5854,15 @@ win32_create_message_window_class(void)
 HWND
 win32_create_message_window(void)
 {
+    HWND parent = HWND_MESSAGE;
+#ifdef PERL_LEGACY_WINDOWS
+    /* Earlier kernels need an ordinary hidden window for signal dispatch. */
+    if ((GetVersion() & 0xff) < 5)
+        parent = NULL;
+#endif
     win32_create_message_window_class();
     return CreateWindow("PerlMessageWindowClass", "PerlMessageWindow",
-                        0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+                        0, 0, 0, 0, 0, parent, NULL, NULL, NULL);
 }
 
 #ifdef HAVE_INTERP_INTERN

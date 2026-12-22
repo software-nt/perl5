@@ -270,7 +270,9 @@ DllMain(HINSTANCE hModule,	/* DLL module handle */
          * initialization or a call to LoadLibrary.
          */
     case DLL_PROCESS_ATTACH:
+#ifndef PERL_LEGACY_WINDOWS
         DisableThreadLibraryCalls((HMODULE)hModule);
+#endif
 
         w32_perldll_handle = hModule;
         set_w32_module_name();

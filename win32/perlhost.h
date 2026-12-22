@@ -15,6 +15,9 @@
 #include <signal.h>
 #include <wchar.h>
 #include "iperlsys.h"
+#ifdef PERL_LEGACY_WINDOWS
+#  include "legacy-api.h"
+#endif
 
 #include "vmem.h"
 
@@ -1873,6 +1876,9 @@ win32_start_child(LPVOID arg)
     w32_pseudo_id = id;
 #else
     w32_pseudo_id = GetCurrentThreadId();
+#ifdef PERL_LEGACY_WINDOWS
+    w32_pseudo_id = PerlLegacyNormalizeId(w32_pseudo_id);
+#endif
 #endif
 #ifdef PERL_USES_PL_PIDSTATUS    
     hv_clear(PL_pidstatus);
@@ -2022,6 +2028,9 @@ PerlProcFork(const struct IPerlProc** piPerl)
         errno = EAGAIN;
         return -1;
     }
+#ifdef PERL_LEGACY_WINDOWS
+    id = PerlLegacyNormalizeId(id);
+#endif
     w32_pseudo_child_handles[w32_num_pseudo_children] = handle;
     w32_pseudo_child_pids[w32_num_pseudo_children] = id;
     w32_pseudo_child_sigterm[w32_num_pseudo_children] = 0;
@@ -2390,6 +2399,35 @@ CPerlHost::CreateLocalEnvironmentStrings(VDir &vDir)
 
     // get the process environment strings
     lpAllocPtr = lpTmp = (LPSTR)win32_getenvironmentstrings();
+
+#ifdef PERL_LEGACY_WINDOWS
+    if (GetVersion() & 0x80000000UL) {
+        // The merge below requires sorted input. Win9x does not sort its
+        // environment, so merging it directly can emit duplicate names.
+        LPSTR *entries, sorted, output;
+        DWORD count = 0, size = 1, index;
+        for (LPSTR entry = lpTmp; *entry; entry += strlen(entry) + 1) {
+            ++count;
+            size += strlen(entry) + 1;
+        }
+        Newx(entries, count, LPSTR);
+        Newx(sorted, size, char);
+        index = 0;
+        for (LPSTR entry = lpTmp; *entry; entry += strlen(entry) + 1)
+            entries[index++] = entry;
+        qsort(entries, count, sizeof(LPSTR), compare);
+        output = sorted;
+        for (index = 0; index < count; ++index) {
+            size_t length = strlen(entries[index]) + 1;
+            memcpy(output, entries[index], length);
+            output += length;
+        }
+        *output = '\0';
+        memcpy(lpAllocPtr, sorted, size);
+        Safefree(entries);
+        Safefree(sorted);
+    }
+#endif
 
     // step over current directory stuff
     while(*lpTmp == '=')
