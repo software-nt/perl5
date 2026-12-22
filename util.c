@@ -4655,6 +4655,9 @@ Perl_parse_unicode_opts(pTHX_ const char **popt)
 #  include <starlet.h>
 #endif
 #ifdef WIN32
+#  ifdef PERL_LEGACY_WINDOWS
+#    define SystemFunction036 PerlLegacyRandom
+#  endif
 BOOLEAN NTAPI SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength);
 #endif
 

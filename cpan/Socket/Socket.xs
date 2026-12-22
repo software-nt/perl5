@@ -1,3 +1,6 @@
+#if defined(PERL_LEGACY_WINDOWS) && defined(WIN32)
+#  include <wspiapi.h>
+#endif
 #define PERL_NO_GET_CONTEXT
 #include "EXTERN.h"
 #include "perl.h"
@@ -155,6 +158,10 @@ static const char *inet_ntop(int af, const void *src, char *dst, socklen_t size)
 }
 
 #endif /* InetNtopA  not defined */
+
+#ifdef PERL_LEGACY_WINDOWS
+#  include "../../win32/legacy-socket.h"
+#endif
 
 #define HAS_INETPTON
 #define HAS_INETNTOP
@@ -502,8 +509,8 @@ not_here(const char *s)
 
 #include "const-c.inc"
 
-#if defined(HAS_GETADDRINFO) && !defined(HAS_GAI_STRERROR)
-static const char *gai_strerror(int err)
+#if defined(HAS_GETADDRINFO) && (!defined(HAS_GAI_STRERROR) || defined(PERL_LEGACY_WINDOWS))
+static const char *fallback_gai_strerror(int err)
 {
     switch (err)
     {
@@ -559,6 +566,9 @@ static const char *gai_strerror(int err)
             return "Unknown error in getaddrinfo().";
     }
 }
+#  ifndef HAS_GAI_STRERROR
+#    define gai_strerror fallback_gai_strerror
+#  endif
 #endif
 
 #ifdef HAS_GETADDRINFO
@@ -569,6 +579,10 @@ static SV *err_to_SV(pTHX_ int err)
 
     if(err) {
         const char *error = gai_strerror(err);
+#ifdef PERL_LEGACY_WINDOWS
+        if (!error || !*error)
+            error = fallback_gai_strerror(err);
+#endif
         sv_setpv(ret, error);
     }
     else {

@@ -1,0 +1,19 @@
+Legacy Windows compatibility SDK
+================================
+
+A prepared compatibility SDK must retain optional native TLS support for
+extensions on modern Windows. If its libmingw32.a omits the native TLS data,
+compile legacy-tls-data.c as a separate archive member and add it to a private
+copy of that archive. From the source root with the x86 MinGW tools on PATH
+(PowerShell, using the same flags as the compatibility SDK):
+
+  $sdkLib = 'C:/SDK/legacy-mingw/lib'
+  gcc -c -Os -march=pentium -mno-sse -mno-sse2 -D__MSVCRT_VERSION__=0x600 `
+    win32/legacy-tls-data.c -o "$sdkLib/legacy-tls-data.o"
+  ar rcs "$sdkLib/libmingw32.a" "$sdkLib/legacy-tls-data.o"
+
+Only code referencing native TLS should pull in this archive member. Do not
+force its symbols into every link: ordinary compatibility DLLs must retain
+no mandatory TLS directory for Windows 95. Native TLS in dynamically loaded
+extensions requires an OS whose loader supports that facility. This SDK
+preparation also applies to the general 9x/NT4 profile.

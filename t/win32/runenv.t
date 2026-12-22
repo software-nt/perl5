@@ -54,7 +54,22 @@ sub runperl_and_capture {
   # This is slightly expensive, but this is more reliable than
   # trying to emulate fork(), and we still get STDERR and STDOUT individually.
   my $stderr_cache = tmpnam();
-  my $stdout = `$PERL @$args 2>$stderr_cache`;
+  my $stdout;
+  if ($::os_id == 1) {
+    # COMMAND.COM does not implement CMD.EXE's stderr redirection syntax.
+    require IPC::Open3;
+    open(my $cache, '>', $stderr_cache) or die "Cannot create stderr cache: $!";
+    my ($input, $output);
+    my $pid = IPC::Open3::open3($input, $output, ['&', $cache], $PERL, @$args);
+    close $input;
+    $stdout = do { local $/; <$output> } // '';
+    close $output;
+    waitpid($pid, 0);
+    close $cache;
+  }
+  else {
+    $stdout = `$PERL @$args 2>$stderr_cache`;
+  }
   my $stderr = '';
   if (-s $stderr_cache) {
     open(my $stderr_cache_fh, "<", $stderr_cache)

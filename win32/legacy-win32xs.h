@@ -1,0 +1,32 @@
+/* Optional Windows libraries must not prevent unrelated Win32 methods loading. */
+static void
+legacy_release_module(pTHX_ void *module)
+{
+    DWORD error = GetLastError();
+    PERL_UNUSED_CONTEXT;
+    FreeLibrary((HMODULE)module);
+    SetLastError(error);
+}
+
+static HRESULT WINAPI
+legacy_SHGetFolderPathW(HWND window, int folder, HANDLE token, DWORD flags, LPWSTR path)
+{
+    HMODULE module = LoadLibraryA("shell32.dll");
+    __typeof__(&SHGetFolderPathW) function = module ? (__typeof__(&SHGetFolderPathW))GetProcAddress(module, "SHGetFolderPathW") : NULL;
+    HRESULT result = function ? function(window, folder, token, flags, path) : E_NOTIMPL;
+    if (module) FreeLibrary(module);
+    return result;
+}
+
+static BOOL WINAPI
+legacy_SHGetSpecialFolderPathW(HWND window, LPWSTR path, int folder, BOOL create)
+{
+    HMODULE module = LoadLibraryA("shell32.dll");
+    __typeof__(&SHGetSpecialFolderPathW) function = module ? (__typeof__(&SHGetSpecialFolderPathW))GetProcAddress(module, "SHGetSpecialFolderPathW") : NULL;
+    BOOL result = function ? function(window, path, folder, create) : FALSE;
+    DWORD error = function ? GetLastError() : ERROR_CALL_NOT_IMPLEMENTED;
+    if (module) FreeLibrary(module);
+    SetLastError(error);
+    return result;
+}
+#define PERL_OPTIONAL(name) legacy_##name

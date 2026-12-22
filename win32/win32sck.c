@@ -394,6 +394,26 @@ win32_getsockopt(SOCKET s, int level, int optname, char *optval, int *optlen)
     int r;
 
     SOCKET_TEST_ERROR(r = getsockopt(TO_SOCKET(s), level, optname, optval, optlen));
+#ifdef PERL_LEGACY_WINDOWS
+    if (!r && level == SOL_SOCKET && optname == SO_ERROR &&
+        *optlen >= sizeof(int) && *(int *)optval == 0) {
+        DWORD version = GetVersion();
+        if (!(version & 0x80000000UL) && LOBYTE(version) == 4) {
+            int saved_wsa_error = WSAGetLastError();
+            DWORD saved_error = GetLastError();
+            /* NT 4 can signal a failed connect before SO_ERROR is populated.
+             * Even getpeername can succeed in this interval.  Yield a timer
+             * tick before querying again so Winsock can finish the failure. */
+            Sleep(1);
+            SOCKET_TEST_ERROR(r = getsockopt(TO_SOCKET(s), level, optname,
+                                            optval, optlen));
+            if (!r) {
+                WSASetLastError(saved_wsa_error);
+                SetLastError(saved_error);
+            }
+        }
+    }
+#endif
     return r;
 }
 
@@ -568,9 +588,20 @@ open_ifs_socket(int af, int type, int protocol)
     unsigned long proto_buffers_len = 0;
     int error_code, found = 0;
     SOCKET out = INVALID_SOCKET;
+    DWORD flags = 0;
+
+#ifdef PERL_LEGACY_WINDOWS
+    /* NT 4 rejects nonblocking connect() on synchronous WSASocket handles. */
+    DWORD version = GetVersion();
+    if (!(version & 0x80000000UL) && LOBYTE(version) == 4)
+        flags = WSA_FLAG_OVERLAPPED;
+    /* The native Windows 9x providers do not advertise IFS handles. */
+    if (GetVersion() & 0x80000000UL)
+        return WSASocket(af, type, protocol, NULL, 0, flags);
+#endif
 
     if ((s = PerlEnv_getenv("PERL_ALLOW_NON_IFS_LSP")) && atoi(s))
-        return WSASocket(af, type, protocol, NULL, 0, 0);
+        return WSASocket(af, type, protocol, NULL, 0, flags);
 
     if (WSCEnumProtocols(NULL, NULL, &proto_buffers_len, &error_code) == SOCKET_ERROR
         && error_code == WSAENOBUFS)
@@ -601,7 +632,7 @@ open_ifs_socket(int af, int type, int protocol)
                 found = 1;
                 convert_proto_info_w2a(&(proto_buffers[i]), &proto_info);
 
-                out = WSASocket(af, type, protocol, &proto_info, 0, 0);
+                out = WSASocket(af, type, protocol, &proto_info, 0, flags);
                 break;
             }
 
