@@ -1,0 +1,15 @@
+These are unmodified MinGW-w64 runtime sources pinned to revision
+d3ebccee8801867aaeb0fe8c0e813945392718e1. provenance.json records the original
+paths, local paths, URLs and SHA-256 hashes, plus the two public-domain stdio
+reference sources adapted in ../nt31-crt.c.
+
+_beginthreadex.c and _endthreadex.c supply the current upstream thread adapter
+when linking CRTDLL. setjmp.S supplies the complete matching implementation;
+the _setjmp3 wrapper around NT 3.1 CRTDLL's _setjmp did not work in runtime
+tests. crt/seh_signal_dispatcher.h is its source dependency.
+
+The original per-file notices, COPYING and DISCLAIMER.PD are retained. These
+sources belong to the opt-in PERL_WINDOWS_NT31 CRTDLL profile. The original
+provenance records were retained from the earlier Git experiment; their
+reference-source notes use that experiment's ../nt3-crt.c filename.
+The Perl-specific CRTDLL supplements live in ../nt31-crt.c.

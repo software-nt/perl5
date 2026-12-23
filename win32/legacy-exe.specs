@@ -1,0 +1,2 @@
+*startfile:
+crt2.o%s crtbegin.o%s

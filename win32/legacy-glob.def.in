@@ -1,0 +1,3 @@
+LIBRARY perlglob-start.dll
+EXPORTS
+    PerlExeStart=mainCRTStartup

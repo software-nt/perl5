@@ -20,6 +20,9 @@ int WINAPI PerlLegacyWideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, 
 int PerlLegacyOpenOsfhandle(intptr_t, int);
 #ifdef PERL_WINDOWS_NT3
 __declspec(dllimport) BOOL WINAPI PerlNT3IsSocket(UINT_PTR);
+#ifdef PERL_WINDOWS_NT31
+__declspec(dllimport) BOOL WINAPI PerlNT31RetainSocket(UINT_PTR);
+#endif
 int WINAPI PerlNT3WideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
 int WINAPI PerlNT3MultiByteToWideChar(UINT, DWORD, LPCSTR, int, LPWSTR, int);
 #endif

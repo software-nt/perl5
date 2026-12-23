@@ -44,7 +44,13 @@ static void socket_error(int error)
 
 /* Winsock 1 sockets cannot be read/written as ordinary CRT handles on NT3.
  * Track only handles created by this provider; never probe unrelated pipes. */
-struct socket_entry { SOCKET value; struct socket_entry *next; };
+struct socket_entry {
+    SOCKET value;
+    struct socket_entry *next;
+#ifdef PERL_WINDOWS_NT31
+    ULONG references;
+#endif
+};
 static struct socket_entry *sockets;
 static CRITICAL_SECTION sockets_lock;
 static LONG sockets_ready;
@@ -72,6 +78,22 @@ BOOL WINAPI PerlNT3IsSocket(SOCKET value)
     return result;
 }
 
+#ifdef PERL_WINDOWS_NT31
+BOOL WINAPI PerlNT31RetainSocket(SOCKET value)
+{
+    struct socket_entry *entry;
+    BOOL result=FALSE;
+    lock_sockets();
+    for (entry=sockets;entry;entry=entry->next) {
+        if (entry->value == value && entry->references != MAXDWORD) {
+            entry->references++;result=TRUE;break;
+        }
+    }
+    LeaveCriticalSection(&sockets_lock);
+    return result;
+}
+#endif
+
 static SOCKET remember_socket(SOCKET value)
 {
     struct socket_entry *entry;
@@ -85,6 +107,9 @@ static SOCKET remember_socket(SOCKET value)
         return INVALID_SOCKET;
     }
     entry->value=value;
+#ifdef PERL_WINDOWS_NT31
+    entry->references=1;
+#endif
     lock_sockets();entry->next=sockets;sockets=entry;
     LeaveCriticalSection(&sockets_lock);
     return value;
@@ -117,7 +142,16 @@ int WSAAPI PerlNT3_closesocket(SOCKET value)
     if (version == 1) {
         lock_sockets();
         for (link=&sockets;*link;link=&(*link)->next) {
-            if ((*link)->value == value) {found=*link;*link=found->next;break;}
+            if ((*link)->value == value) {
+#ifdef PERL_WINDOWS_NT31
+                if ((*link)->references>1) {
+                    (*link)->references--;
+                    LeaveCriticalSection(&sockets_lock);
+                    return 0;
+                }
+#endif
+                found=*link;*link=found->next;break;
+            }
         }
         LeaveCriticalSection(&sockets_lock);
     }
