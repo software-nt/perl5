@@ -596,7 +596,11 @@ open_ifs_socket(int af, int type, int protocol)
     if (!(version & 0x80000000UL) && LOBYTE(version) == 4)
         flags = WSA_FLAG_OVERLAPPED;
     /* The native Windows 9x providers do not advertise IFS handles. */
-    if (GetVersion() & 0x80000000UL)
+    if ((GetVersion() & 0x80000000UL)
+#ifdef PERL_WINDOWS_NT3
+        || LOBYTE(LOWORD(GetVersion())) < 4
+#endif
+       )
         return WSASocket(af, type, protocol, NULL, 0, flags);
 #endif
 

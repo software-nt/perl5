@@ -391,6 +391,9 @@ static int debug_initialization = 0;
 #include "EXTERN.h"
 #define PERL_IN_LOCALE_C
 #include "perl.h"
+#if defined(WIN32) && defined(PERL_WINDOWS_NT3)
+#  include "win32/legacy-api.h"
+#endif
 
 /* Some platforms require LC_CTYPE to be congruent with the category we are
  * looking for.  XXX This still presumes that we have to match COLLATE and

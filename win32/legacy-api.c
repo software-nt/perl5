@@ -100,6 +100,11 @@ PerlLegacyWideCharToMultiByte(UINT page, DWORD flags, LPCWSTR wide, int wide_cou
                             LPSTR narrow, int narrow_count, LPCSTR replacement,
                             LPBOOL used_replacement)
 {
+#ifdef PERL_WINDOWS_NT3
+    extern int WINAPI PerlNT3WideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
+    if (page == CP_UTF8)
+        return PerlNT3WideCharToMultiByte(page, flags, wide, wide_count, narrow, narrow_count, replacement, used_replacement);
+#endif
     int result = WideCharToMultiByte(page, flags, wide, wide_count, narrow,
                                    narrow_count, replacement, used_replacement);
     /* NT 4 and Windows 95 reject the flag added in Windows 98/2000. */
