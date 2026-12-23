@@ -1,0 +1,74 @@
+Experimental Windows NT 3.x profile
+===================================
+
+The first validated target is x86 Windows NT 3.51 SP5. Windows NT 3.1 is
+not supported by this profile yet: its CRT and kernel requirements remain
+an independent experiment. This profile does not change the default
+Windows 95/98 and NT4-or-later configuration.
+
+Build requirements
+------------------
+
+Define PERL_WINDOWS_NT3 in addition to PERL_LEGACY_WINDOWS. Build the
+nt3-utf8.c compatibility object with legacy-api.c, and build nt3-winsock.c
+as the application-owned PLWS32.dll. Its entry point is DllMain, and it
+uses only kernel32, without a CRT startup. Route the socket imports used by
+Perl through that DLL, retaining the remaining native ws2_32 import-library
+members and MinGW's gai_strerror helpers for modern extensions.
+
+Use the same prepared CRT startup, pthread, libstdc++, Unicows and Wspiapi
+support libraries as the 9x/NT4 profile. Compile for Pentium without SSE or
+SSE2 and set PE OS/subsystem versions to 3.10. These settings alone do not
+supply the compatibility runtime: the compatibility objects and Winsock
+import library must also be linked. Keep the standard GNUmakefile linker
+search paths and put additional library directories in EXTRALIBDIRS.
+
+For general compatibility SDK preparation, including optional native TLS
+support, see win32/README.legacy.
+
+A compatible MSVCRT must be available on NT 3.51. Validation used an
+application-local copy of the NT4 runtime; it is not included in this
+repository. System DLLs and global PATH settings must remain unchanged.
+The current prepared build is an experimental workflow, not a clean SDK
+bootstrap or release installer.
+
+Runtime behavior
+----------------
+
+Native APIs remain preferred on newer Windows. NT3 systems lacking UTF-8
+code page 65001 use explicit UTF-16/UTF-8 conversion. The fallback supports
+supplementary characters, explicit and NUL-terminated lengths, size queries,
+strict invalid-input errors, and bounded output.
+
+Networking selects system Winsock 2 where present, otherwise Winsock 1.1.
+The latter provides IPv4 TCP/UDP and the existing resolver emulation.
+Provider-owned sockets are tracked explicitly for buffered CRT-style I/O;
+unrelated files and pipes are never tested with speculative socket calls.
+Old systems without native inet_pton/inet_ntop use strict portable IPv4
+conversion. IPv6 transport is unavailable on the Winsock 1 path.
+
+Some Winsock 1 providers leave SO_ERROR at zero after a failed nonblocking
+connect. The bridge detects failed TCP readiness and reports the provider's
+native WSAENOTCONN peer error instead of returning an unconnected socket as
+success. Winsock 2 remains a direct native pass-through. NT3.1 can take
+several seconds to signal a refused loopback connection; a shorter deadline
+correctly reports a timeout rather than a specific refusal.
+
+
+The RNG adapter is unchanged. NT3 does not gain a secure OS entropy API.
+Perl retains its upstream interpreter seeding behavior; this profile does
+not qualify cryptographic extensions or TLS on NT3.
+
+Validation
+----------
+
+The same interpreter/core was exercised on NT 3.51, NT4, Windows 7 and
+Windows 11. Coverage includes XS, encodings, binary files, threads, emulated
+fork, pipes, IPv4 sockets/resolution, file replacement and hard links.
+Native conversion parity was checked for every Unicode scalar value on
+the modern host. t/win32/nt3.t adds the profile-specific subprocess, socket
+lifecycle, descriptor reuse, and IPv4 conversion regressions.
+
+This remains opt-in experimental support. The complete upstream suite and
+all third-party modules have not been qualified on NT3. Windows NT 3.1
+requires more CRT/kernel work; do not advertise it as working.

@@ -4304,6 +4304,12 @@ win32_read(int fd, void *buf, unsigned int cnt)
         return win32_recv(fd, buf, (int)cnt, 0);
     }
 #endif
+#ifdef PERL_WINDOWS_NT3
+    if (LOBYTE(LOWORD(GetVersion())) < 4 && PerlNT3IsSocket((SOCKET)_get_osfhandle(fd))) {
+        if (cnt > INT_MAX) {errno=EINVAL;return -1;}
+        return win32_recv(fd,buf,(int)cnt,0);
+    }
+#endif
     if (UNLIKELY(win32_isatty(fd) && GetConsoleCP() == 65001)) {
         MUTEX_LOCK(&win32_read_console_mutex);
         ret = win32_read_console(fd, (U8 *)buf, cnt);
@@ -4322,6 +4328,12 @@ win32_write(int fd, const void *buf, unsigned int cnt)
     if (win32_socket_on_nt4(fd)) {
         if (cnt > INT_MAX) { errno = EINVAL; return -1; }
         return win32_send(fd, buf, (int)cnt, 0);
+    }
+#endif
+#ifdef PERL_WINDOWS_NT3
+    if (LOBYTE(LOWORD(GetVersion())) < 4 && PerlNT3IsSocket((SOCKET)_get_osfhandle(fd))) {
+        if (cnt > INT_MAX) {errno=EINVAL;return -1;}
+        return win32_send(fd,buf,(int)cnt,0);
     }
 #endif
     return write(fd, buf, cnt);
@@ -5533,6 +5545,11 @@ my_CloseHandle(HANDLE h)
     if (!maybe_socket && (GetVersion() & 0x80000000UL) &&
         GetFileType(h) == FILE_TYPE_UNKNOWN)
         maybe_socket = TRUE;
+#endif
+
+#ifdef PERL_WINDOWS_NT3
+    if (LOBYTE(LOWORD(GetVersion())) < 4)
+        maybe_socket = PerlNT3IsSocket((SOCKET)h);
 #endif
 
     if (maybe_socket && pNtQueryInformationFile) {

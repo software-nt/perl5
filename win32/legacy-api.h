@@ -18,6 +18,11 @@ HANDLE WINAPI PerlLegacyOpenProcess(DWORD, BOOL, DWORD);
 BOOL WINAPI PerlLegacyPostThreadMessageA(DWORD, UINT, WPARAM, LPARAM);
 int WINAPI PerlLegacyWideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
 int PerlLegacyOpenOsfhandle(intptr_t, int);
+#ifdef PERL_WINDOWS_NT3
+__declspec(dllimport) BOOL WINAPI PerlNT3IsSocket(UINT_PTR);
+int WINAPI PerlNT3WideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
+int WINAPI PerlNT3MultiByteToWideChar(UINT, DWORD, LPCSTR, int, LPWSTR, int);
+#endif
 #ifdef __cplusplus
 }
 #endif
@@ -31,6 +36,9 @@ int PerlLegacyOpenOsfhandle(intptr_t, int);
 #define OpenProcess PerlLegacyOpenProcess
 #define PostThreadMessageA PerlLegacyPostThreadMessageA
 #define WideCharToMultiByte PerlLegacyWideCharToMultiByte
+#ifdef PERL_WINDOWS_NT3
+#define MultiByteToWideChar PerlNT3MultiByteToWideChar
+#endif
 static DWORD PerlLegacyNormalizeId(DWORD id)
 {
     return (GetVersion() & 0x80000000UL) && (LONG)id < 0 ? 0UL - id : id;

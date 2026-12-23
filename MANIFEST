@@ -6902,6 +6902,7 @@ t/uni/variables.t			See that the rules for variable names work
 t/uni/write.t				See if Unicode formats work
 t/win32/crypt.t				Test Win32 crypt for compatibility
 t/win32/fs.t				Test Win32 link for compatibility
+t/win32/nt3.t				Experimental NT3 runtime regressions
 t/win32/popen.t				Test for stdout races in backticks, etc
 t/win32/runenv.t			Test if Win* perl honors its env variables
 t/win32/seekdir.t			Test that seekdir/readdir are restricted to relevant memory
@@ -6982,6 +6983,8 @@ win32/legacy-tls-data.c			Optional native TLS data for the compatibility SDK
 win32/legacy-win32xs.h			Legacy Windows compatibility
 win32/list_static_libs.pl		prints libraries for static linking
 win32/Makefile				Win32 makefile for NMAKE (Visual C++ build)
+win32/nt3-utf8.c			Experimental NT3 UTF-8 conversion
+win32/nt3-winsock.c			Experimental NT3 Winsock provider
 win32/perlexe.ico			perlexe.ico image file
 win32/perlexe.manifest			Assembly manifest file
 win32/perlexe.rc			associated perl binary with icon
@@ -6990,6 +6993,7 @@ win32/perlhost.h			Perl "host" implementation
 win32/perllib.c				Win32 port
 win32/pod.mak				Win32 port
 win32/README.legacy			Legacy Windows compatibility SDK notes
+win32/README.nt3			Experimental NT3 profile notes
 win32/runperl.c				Win32 port
 win32/vdir.h				Perl "host" virtual directory manager for Win32
 win32/vmem.h				Perl "host" memory manager for Win32

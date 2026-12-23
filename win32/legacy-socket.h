@@ -9,6 +9,29 @@ PerlLegacyInetPton(int family, const char *source, void *target)
     int size = sizeof(address);
     if (native)
         return native(family, source, target);
+#ifdef PERL_WINDOWS_NT3
+    if (family == AF_INET) {
+        unsigned char bytes[4];
+        const char *cursor = source;
+        int part;
+        for (part=0;part<4;part++) {
+            const char *first = cursor;
+            unsigned int value = 0;
+            while (*cursor >= '0' && *cursor <= '9') {
+                value = value*10 + *cursor++ - '0';
+                if (value > 255) return 0;
+            }
+            if (cursor == first || (cursor-first > 1 && *first == '0')) return 0;
+            bytes[part] = value;
+            if (part < 3) { if (*cursor++ != '.') return 0; }
+            else if (*cursor) return 0;
+        }
+        memcpy(target,bytes,sizeof(bytes));
+        return 1;
+    }
+    if (!GetModuleHandleA("ws2_32.dll")) { WSASetLastError(WSAEAFNOSUPPORT); return -1; }
+#endif
+
     memset(&address, 0, sizeof(address));
     address.ss_family = family;
     if (family != AF_INET && family != AF_INET6) {
@@ -33,6 +56,20 @@ PerlLegacyInetNtop(int family, const void *source, char *target, size_t size)
     DWORD length = size;
     if (native)
         return native(family, source, target, size);
+#ifdef PERL_WINDOWS_NT3
+    if (family == AF_INET) {
+        const unsigned char *bytes = source;
+        char text[16];
+        size_t required;
+        my_snprintf(text,sizeof(text),"%u.%u.%u.%u",bytes[0],bytes[1],bytes[2],bytes[3]);
+        required = strlen(text)+1;
+        if (size < required) { WSASetLastError(WSAEFAULT); return NULL; }
+        memcpy(target,text,required);
+        return target;
+    }
+    if (!GetModuleHandleA("ws2_32.dll")) { WSASetLastError(WSAEAFNOSUPPORT); return NULL; }
+#endif
+
     memset(&address, 0, sizeof(address));
     address.ss_family = family;
     if (family == AF_INET)
