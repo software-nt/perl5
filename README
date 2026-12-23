@@ -2,6 +2,20 @@ Perl is Copyright (C) 1993 - 2026 by Larry Wall and others.
 
 All rights reserved.
 
+---
+
+# Software NT fork of Perl
+
+This is a fork of Perl which supports old Windows versions.
+
+Every 32-bit and 64-bit version of Windows is supported, down to Windows 95 and Windows NT 3.1. 16-bit DOS-based Windows is not supported. The Windows NT 3.x support requires a separate CRTDLL build, see `win32/README.nt3` for build requirements and qualification limits.
+
+Disclaimer: The changes in this fork are AI-generated.
+
+Below is the original README of Perl:
+
+---
+
 # ABOUT PERL
 
 Perl is a general-purpose programming language originally developed for
