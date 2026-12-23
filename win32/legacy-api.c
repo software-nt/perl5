@@ -108,7 +108,13 @@ PerlLegacyWideCharToMultiByte(UINT page, DWORD flags, LPCWSTR wide, int wide_cou
     int result = WideCharToMultiByte(page, flags, wide, wide_count, narrow,
                                    narrow_count, replacement, used_replacement);
     /* NT 4 and Windows 95 reject the flag added in Windows 98/2000. */
-    if (!result && GetLastError() == ERROR_INVALID_FLAGS &&
+    if (!result && (GetLastError() == ERROR_INVALID_FLAGS
+#ifdef PERL_WINDOWS_NT31
+                   || (GetLastError() == ERROR_INVALID_PARAMETER &&
+                       LOBYTE(LOWORD(GetVersion())) == 3 &&
+                       HIBYTE(LOWORD(GetVersion())) == 10)
+#endif
+                  ) &&
         (flags & WC_NO_BEST_FIT_CHARS) &&
         ((GetVersion() & 0x80000000UL) || LOBYTE(LOWORD(GetVersion())) < 5))
         result = WideCharToMultiByte(page, flags & ~WC_NO_BEST_FIT_CHARS, wide,

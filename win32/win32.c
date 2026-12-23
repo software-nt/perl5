@@ -1660,6 +1660,11 @@ win32_stat_low(HANDLE handle, const char *path, STRLEN len, Stat_t *sbuf,
                DWORD reparse_type) {
     DWORD type = GetFileType(handle);
     BY_HANDLE_FILE_INFORMATION bhi;
+#ifdef PERL_WINDOWS_NT31
+    if (type == FILE_TYPE_UNKNOWN && LOBYTE(LOWORD(GetVersion())) == 3
+        && HIBYTE(LOWORD(GetVersion())) == 10 && PerlNT3IsSocket((SOCKET)handle))
+        type = FILE_TYPE_PIPE;
+#endif
 
     Zero(sbuf, 1, Stat_t);
 
@@ -3662,7 +3667,11 @@ do_popen(const char *mode, const char *command, IV narg, SV **args) {
     int childpid;
     const char **args_pvs = NULL;
 #ifdef PERL_LEGACY_WINDOWS
-    const bool legacy9x = (GetVersion() & 0x80000000UL) != 0;
+    const bool legacy9x = (GetVersion() & 0x80000000UL) != 0
+#ifdef PERL_WINDOWS_NT31
+        || (LOBYTE(LOWORD(GetVersion())) == 3 && HIBYTE(LOWORD(GetVersion())) == 10)
+#endif
+        ;
 #else
     const bool legacy9x = FALSE;
 #endif
@@ -5587,6 +5596,33 @@ my_CloseHandle(HANDLE h)
     return CloseHandle_orig(h);
 }
 
+#ifdef PERL_WINDOWS_NT31
+static DWORD WINAPI
+nt31_socket_file_type(HANDLE handle)
+{
+    DWORD previous = GetLastError();
+    BOOL socket = PerlNT3IsSocket((SOCKET)handle);
+    SetLastError(previous);
+    return socket ? FILE_TYPE_PIPE : GetFileType(handle);
+}
+
+static BOOL WINAPI
+nt31_socket_duplicate(HANDLE source_process, HANDLE source, HANDLE target_process,
+                     LPHANDLE target, DWORD access, BOOL inherit, DWORD options)
+{
+    if (source_process == GetCurrentProcess() && target_process == GetCurrentProcess()
+        && options == DUPLICATE_SAME_ACCESS && PerlNT3IsSocket((SOCKET)source)) {
+        if (!target) {SetLastError(ERROR_INVALID_PARAMETER);return FALSE;}
+        if (!PerlNT31RetainSocket((SOCKET)source)) {
+            SetLastError(ERROR_INVALID_HANDLE);return FALSE;
+        }
+        *target=source;
+        return TRUE;
+    }
+    return DuplicateHandle(source_process,source,target_process,target,access,inherit,options);
+}
+#endif
+
 /* Hook CloseHandle() inside CRT so its functions like _close() or
  * _dup2() can close sockets properly. */
 static void
@@ -5612,6 +5648,17 @@ win32_hook_closehandle_in_crt()
     win32_hook_imported_function_in_module(
         crt_handle, "CloseHandle", (FARPROC)my_CloseHandle
     );
+#ifdef PERL_WINDOWS_NT31
+    /* NT3.1 CRTDLL rejects the UNKNOWN type of Winsock 1 handles. */
+    if (LOBYTE(LOWORD(GetVersion())) == 3 && HIBYTE(LOWORD(GetVersion())) == 10) {
+        win32_hook_imported_function_in_module(
+            crt_handle, "GetFileType", (FARPROC)nt31_socket_file_type
+        );
+        win32_hook_imported_function_in_module(
+            crt_handle, "DuplicateHandle", (FARPROC)nt31_socket_duplicate
+        );
+    }
+#endif
 
     pNtQueryInformationFile = (pNtQueryInformationFile_t)GetProcAddress(
         GetModuleHandleA("ntdll.dll"), "NtQueryInformationFile"
@@ -5639,6 +5686,16 @@ win32_unhook_closehandle_in_crt()
     win32_hook_imported_function_in_module(
         crt_handle, "CloseHandle", (FARPROC)CloseHandle_orig
     );
+#ifdef PERL_WINDOWS_NT31
+    if (LOBYTE(LOWORD(GetVersion())) == 3 && HIBYTE(LOWORD(GetVersion())) == 10) {
+        win32_hook_imported_function_in_module(
+            crt_handle, "GetFileType", GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetFileType")
+        );
+        win32_hook_imported_function_in_module(
+            crt_handle, "DuplicateHandle", GetProcAddress(GetModuleHandleA("kernel32.dll"), "DuplicateHandle")
+        );
+    }
+#endif
 
     CloseHandle_orig = NULL;
 }

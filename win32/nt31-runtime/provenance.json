@@ -1,0 +1,55 @@
+{
+  "revision": "d3ebccee8801867aaeb0fe8c0e813945392718e1",
+  "files": [
+    {
+      "path": "COPYING",
+      "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/COPYING",
+      "local_path": "COPYING"
+    },
+    {
+      "path": "mingw-w64-crt/crt/seh_signal_dispatcher.h",
+      "sha256": "b396e22243191c81d39d161f27f16f086974951a9277590bfaf87c3383e88af3",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/crt/seh_signal_dispatcher.h",
+      "local_path": "crt/seh_signal_dispatcher.h"
+    },
+    {
+      "path": "mingw-w64-crt/misc/_beginthreadex.c",
+      "sha256": "153d4cd78d60cd9132597350ca78efb3f4c468b8429408720d4dc838e4f1bc9d",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/misc/_beginthreadex.c",
+      "local_path": "misc/_beginthreadex.c"
+    },
+    {
+      "path": "mingw-w64-crt/misc/_endthreadex.c",
+      "sha256": "9f681ba5b0c78ae1a76ec1d34cb0ca3b363ff5ba0800d5695761170c31e64cf7",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/misc/_endthreadex.c",
+      "local_path": "misc/_endthreadex.c"
+    },
+    {
+      "path": "mingw-w64-crt/misc/setjmp.S",
+      "sha256": "b9036655ac71a64cae623ecbeb4eab2f5380a05325907c1327f8e65be58b2a85",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/misc/setjmp.S",
+      "local_path": "misc/setjmp.S"
+    },
+    {
+      "path": "DISCLAIMER.PD",
+      "sha256": "87f33608570312a0f2a9745edcb2527275df813b13982e8c3b3f893d88a4141a",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/DISCLAIMER.PD",
+      "local_path": "DISCLAIMER.PD"
+    }
+  ],
+  "reference_sources": [
+    {
+      "path": "mingw-w64-crt/stdio/fgetpos.c",
+      "sha256": "c3553890e615c5419bb3b2545401f504172385d40790ee842e84894188322a6a",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/stdio/fgetpos.c",
+      "use": "public-domain legacy fpos emulation adapted in ../nt3-crt.c"
+    },
+    {
+      "path": "mingw-w64-crt/stdio/fsetpos.c",
+      "sha256": "e75cae9ee8e0cd693db0e55f590f27765e32b4d98a5d0221907163e438fd1f7b",
+      "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/d3ebccee8801867aaeb0fe8c0e813945392718e1/mingw-w64-crt/stdio/fsetpos.c",
+      "use": "public-domain legacy fpos emulation adapted in ../nt3-crt.c"
+    }
+  ]
+}

@@ -6903,8 +6903,11 @@ t/uni/write.t				See if Unicode formats work
 t/win32/crypt.t				Test Win32 crypt for compatibility
 t/win32/fs.t				Test Win32 link for compatibility
 t/win32/nt3.t				Experimental NT3 runtime regressions
+t/win32/nt31.t				Experimental NT3.1 runtime regressions
 t/win32/popen.t				Test for stdout races in backticks, etc
 t/win32/runenv.t			Test if Win* perl honors its env variables
+t/win32/runtime.t			Legacy Windows runtime package support
+t/win32/runtime-startup.cpp		Legacy Windows runtime package support
 t/win32/seekdir.t			Test that seekdir/readdir are restricted to relevant memory
 t/win32/signal.t			Test Win32 signal emulation
 t/win32/stat.t				Test Win32 stat emulation
@@ -6958,6 +6961,7 @@ win32/bin/perlglob.pl			Win32 globbing
 win32/bin/pl2bat.pl			wrap perl scripts into batch files
 win32/bin/runperl.pl			run perl script via batch file namesake
 win32/bin/search.pl			Win32 port
+win32/build-legacy.py			Legacy Windows runtime package support
 win32/config.gc				Win32 base line config.sh (MinGW build)
 win32/config.vc				Win32 base line config.sh (Visual C++ build)
 win32/config_H.gc			Win32 config header (MinGW build)
@@ -6978,6 +6982,13 @@ win32/include/sys/errno2.h		Win32 port
 win32/include/sys/socket.h		Win32 port
 win32/legacy-api.c			Legacy Windows compatibility
 win32/legacy-api.h			Legacy Windows compatibility
+win32/legacy-dllmain.c			Legacy Windows runtime package support
+win32/legacy-entry.def.in		Legacy Windows runtime package support
+win32/legacy-exe.specs			Legacy Windows runtime package support
+win32/legacy-glob.def.in		Legacy Windows runtime package support
+win32/legacy-launcher.c			Legacy Windows runtime package support
+win32/legacy-launcher.mk		Legacy Windows runtime package support
+win32/legacy-launcher-config.pl		Legacy Windows runtime package support
 win32/legacy-socket.h			Legacy Windows compatibility
 win32/legacy-tls-data.c			Optional native TLS data for the compatibility SDK
 win32/legacy-win32xs.h			Legacy Windows compatibility
@@ -6985,6 +6996,16 @@ win32/list_static_libs.pl		prints libraries for static linking
 win32/Makefile				Win32 makefile for NMAKE (Visual C++ build)
 win32/nt3-utf8.c			Experimental NT3 UTF-8 conversion
 win32/nt3-winsock.c			Experimental NT3 Winsock provider
+win32/nt31-crt.c			Experimental NT3.1 CRTDLL adapters
+win32/nt31-kernel.c			Experimental NT3.1 kernel adapters
+win32/nt31-runtime/COPYING			Pinned MinGW CRTDLL support
+win32/nt31-runtime/crt/seh_signal_dispatcher.h	Pinned MinGW CRTDLL support
+win32/nt31-runtime/DISCLAIMER.PD		Pinned MinGW CRTDLL support
+win32/nt31-runtime/misc/_beginthreadex.c	Pinned MinGW CRTDLL support
+win32/nt31-runtime/misc/_endthreadex.c		Pinned MinGW CRTDLL support
+win32/nt31-runtime/misc/setjmp.S		Pinned MinGW CRTDLL support
+win32/nt31-runtime/provenance.json		Pinned MinGW CRTDLL support
+win32/nt31-runtime/README			Pinned MinGW CRTDLL support
 win32/perlexe.ico			perlexe.ico image file
 win32/perlexe.manifest			Assembly manifest file
 win32/perlexe.rc			associated perl binary with icon
@@ -6994,6 +7015,7 @@ win32/perllib.c				Win32 port
 win32/pod.mak				Win32 port
 win32/README.legacy			Legacy Windows compatibility SDK notes
 win32/README.nt3			Experimental NT3 profile notes
+win32/relocate-legacy.pl		Legacy Windows runtime package support
 win32/runperl.c				Win32 port
 win32/vdir.h				Perl "host" virtual directory manager for Win32
 win32/vmem.h				Perl "host" memory manager for Win32
