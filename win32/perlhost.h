@@ -1793,7 +1793,7 @@ int
 PerlProcPipe(const struct IPerlProc** piPerl, int *phandles)
 {
     PERL_UNUSED_ARG(piPerl);
-    return win32_pipe(phandles, 512, O_BINARY);
+    return win32_pipe(phandles, 512, O_BINARY | O_NOINHERIT);
 }
 
 int

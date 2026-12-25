@@ -304,7 +304,7 @@ END_EXTERN_C
  * XXX guarded by "#ifndef WIN32IO_IS_STDIO"?
  */
 
-#define pipe(fd)		win32_pipe((fd), 512, O_BINARY)
+#define pipe(fd)		win32_pipe((fd), 512, O_BINARY | O_NOINHERIT)
 #define pause			win32_pause
 #define sleep			win32_sleep
 #define times			win32_times

@@ -14,7 +14,7 @@ BEGIN {
 }
 
 use strict;
-use Test::More tests => 53;
+use Test::More tests => 67;
 
 use IO::Handle;
 use IPC::Open3;
@@ -289,5 +289,53 @@ SKIP: {
 	waitpid $pid, 0;
 	is($japh, $message, "read input correctly");
 	untie $handle;
+    }
+}
+
+# EOF must not depend on the child closing an inherited copy of our writer.
+for my $api (qw(open2 open3)) {
+    my ($read, $write, $error);
+    my @command = ($perl, '-e', cmd_line('print while <STDIN>'));
+    if ($api eq 'open2') {
+        require IPC::Open2;
+        $pid = IPC::Open2::open2($read, $write, @command);
+    } else {
+        $pid = open3($write, $read, $error, @command);
+    }
+    print $write "EOF $api\n";
+    ok(close($write), "$api: close parent's writer");
+    my $reaped = 0;
+    for (1..200) {
+        $reaped = waitpid($pid, WNOHANG);
+        last if $reaped == $pid || $reaped == -1;
+        select undef, undef, undef, 0.1;
+    }
+    my $completed = $reaped == $pid;
+    if (!$completed) {
+        kill 9, $pid;
+        $reaped = waitpid($pid, 0);
+    }
+    my $status = $?;
+    ok($completed, "$api: child receives EOF without a timeout");
+    is($reaped, $pid, "$api: reap child");
+    is($status, 0, "$api: child exits successfully");
+    my $output = do { local $/; <$read> };
+    like($output, qr/\AEOF $api\r?\n\z/, "$api: complete output");
+    close $read;
+    close $error if defined $error;
+}
+
+SKIP: {
+    skip 'Windows handle inheritance', 4 unless $^O eq 'MSWin32';
+    require Win32API::File;
+    for my $maxfd (2, 200) {
+        local $^F = $maxfd;
+        ok(pipe(my $read, my $write), "pipe with system fd limit $maxfd");
+        my $handle = Win32API::File::GetOsFHandle($read);
+        system($perl, '-e', cmd_line('require Win32API::File; exit(Win32API::File::GetFileType($ARGV[0]) == 3 ? 0 : 7);'), $handle);
+        is($? >> 8, $maxfd > 2 ? 0 : 7,
+           "pipe inheritance follows system fd limit $maxfd");
+        close $read;
+        close $write;
     }
 }

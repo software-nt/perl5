@@ -81,6 +81,23 @@ Perl_setfd_inhexec(int fd)
 
 #if defined(HAS_FCNTL) && defined(F_SETFD) && defined(FD_CLOEXEC)
     (void) fcntl(fd, F_SETFD, 0);
+#elif defined(WIN32)
+    /* A pipe starts non-inheritable.  CRT duplication clears O_NOINHERIT,
+     * including on systems where SetHandleInformation is unavailable. */
+    const int saved_errno = errno;
+    const DWORD saved_error = GetLastError();
+    DWORD flags;
+    if (!GetHandleInformation((HANDLE)win32_get_osfhandle(fd), &flags)
+        || !(flags & HANDLE_FLAG_INHERIT))
+    {
+        const int copy = win32_dup(fd);
+        if (copy >= 0) {
+            win32_dup2(copy, fd);
+            win32_close(copy);
+        }
+    }
+    errno = saved_errno;
+    SetLastError(saved_error);
 #elif !defined(DEBUGGING)
     PERL_UNUSED_ARG(fd);
 #endif
